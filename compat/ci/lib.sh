@@ -7,12 +7,29 @@ mkdir -p "$LOG_DIR"
 
 ACTIVE_PIDS=()
 
+stop_pid() {
+  local pid="$1"
+  local attempt
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -TERM "$pid" 2>/dev/null || true
+    for attempt in $(seq 1 10); do
+      if ! kill -0 "$pid" 2>/dev/null; then
+        break
+      fi
+      sleep 0.2
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+      kill -KILL "$pid" 2>/dev/null || true
+    fi
+  fi
+  wait "$pid" 2>/dev/null || true
+}
+
 cleanup_services() {
   local pid
   for pid in "${ACTIVE_PIDS[@]:-}"; do
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-      kill -TERM "$pid" 2>/dev/null || true
-      wait "$pid" 2>/dev/null || true
+    if [ -n "$pid" ]; then
+      stop_pid "$pid"
     fi
   done
 }
@@ -81,11 +98,9 @@ start_service() {
   if [ "$ready" -ne 1 ]; then
     echo "FAIL $name: no /ping within ${timeout_s}s"
     tail -n 120 "$log" || true
-    kill -TERM "$pid" 2>/dev/null || true
-    wait "$pid" 2>/dev/null || true
+    stop_pid "$pid"
     return 1
   fi
   echo "PASS $name $((SECONDS - start))s"
-  kill -TERM "$pid" 2>/dev/null || true
-  wait "$pid" 2>/dev/null || true
+  stop_pid "$pid"
 }
