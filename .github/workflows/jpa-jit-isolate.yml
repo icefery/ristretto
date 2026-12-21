@@ -26,10 +26,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: no-tier2
-            patch: disable-tier2.patch
-          - name: no-osr
-            patch: disable-osr.patch
+          - name: no-ea
+            patch: disable-ea.patch
+          - name: no-cha
+            patch: disable-cha.patch
     services:
       postgres:
         image: postgres:17
@@ -74,8 +74,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/jpa-app"
           cp -a compat/examples/spring-boot-jpa/. "$RUNNER_TEMP/jpa-app/"
           cp compat/ci/bisect-jpa.sh "$RUNNER_TEMP/bisect-jpa.sh"
-          cp compat/jpa-patches/disable-tier2.patch "$RUNNER_TEMP/disable-tier2.patch"
-          cp compat/jpa-patches/disable-osr.patch "$RUNNER_TEMP/disable-osr.patch"
+          cp compat/jpa-patches/disable-ea.patch "$RUNNER_TEMP/disable-ea.patch"
+          cp compat/jpa-patches/disable-cha.patch "$RUNNER_TEMP/disable-cha.patch"
           chmod +x "$RUNNER_TEMP/bisect-jpa.sh"
           export JDK_HOME="$JAVA_HOME"
           MVN=mvn bash "$RUNNER_TEMP/jpa-app/build.sh"

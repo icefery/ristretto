@@ -1,0 +1,11 @@
+--- a/ristretto_jit/src/fast/compiler/pipeline.rs
++++ b/ristretto_jit/src/fast/compiler/pipeline.rs
+@@ -1207,7 +1207,7 @@
+ 
+     // Pass 2: intraprocedural escape analysis (Lock Elision + Scalar Replacement) over the planned
+     // inline tree (skipped for OSR entries where pre-loop objects already reside on the heap).
+-    let ea_plan = if osr_entry.is_none() {
++    let ea_plan = if false && osr_entry.is_none() {
+         ea::analyze_escape(
+             target_isa,
+             inliner,

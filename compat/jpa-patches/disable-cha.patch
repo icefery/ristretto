@@ -1,0 +1,28 @@
+--- a/ristretto_vm/src/jit.rs
++++ b/ristretto_vm/src/jit.rs
+@@ -1101,10 +1101,8 @@
+         resolved: &ristretto_classloader::ResolvedMethod,
+         dependent_method_key: usize,
+     ) -> Option<ristretto_classloader::ResolvedMethod> {
+-        self.cha
+-            .lock()
+-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+-            .single_virtual_target(base, resolved, dependent_method_key)
++        let _ = (base, resolved, dependent_method_key);
++        None
+     }
+ 
+     /// Queries CHA for a unique concrete public `invokeinterface` target across all linked
+@@ -1126,10 +1124,8 @@
+         resolved: &ristretto_classloader::ResolvedMethod,
+         dependent_method_key: usize,
+     ) -> Option<ristretto_classloader::ResolvedMethod> {
+-        self.cha
+-            .lock()
+-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+-            .single_interface_target(iface, resolved, dependent_method_key)
++        let _ = (iface, resolved, dependent_method_key);
++        None
+     }
+ 
+     /// Records a concrete observed receiver Immix `type_id` at polymorphic call site
