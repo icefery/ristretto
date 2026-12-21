@@ -1,0 +1,212 @@
+name: jpa-isolate
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - custom
+    paths:
+      - .github/workflows/jpa-isolate.yml
+      - compat/experiments/**
+
+concurrency:
+  group: jpa-isolate-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-clis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install Linux build dependencies
+        run: .github/scripts/setup-linux.sh
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: jpa-isolate-current
+      - name: Build current headless CLI
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: |
+          cargo build -p ristretto_java --release \
+            --no-default-features \
+            --features tls-rustls-aws-lc-rs
+      - name: Build old headless CLI
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: |
+          git worktree add /tmp/ristretto-old 82242635
+          cargo build --manifest-path /tmp/ristretto-old/Cargo.toml \
+            -p ristretto_java --release \
+            --no-default-features \
+            --features tls-rustls-aws-lc-rs
+      - name: Verify headless linkage
+        run: |
+          ldd target/release/java
+          ldd /tmp/ristretto-old/target/release/java
+          ! ldd target/release/java | grep -q libasound
+          ! ldd /tmp/ristretto-old/target/release/java | grep -q libasound
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jpa-java-current
+          path: target/release/java
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jpa-java-old
+          path: /tmp/ristretto-old/target/release/java
+          retention-days: 7
+
+  jpa-full:
+    needs: build-clis
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: current
+            artifact: jpa-java-current
+            bin: compat/bin
+            extra: ""
+          - name: old
+            artifact: jpa-java-old
+            bin: compat/bin-old
+            extra: ""
+          - name: xint
+            artifact: jpa-java-current
+            bin: compat/bin
+            extra: "-Xint"
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.bin }}
+      - name: Prepare CLI and Maven
+        run: |
+          chmod +x "${{ matrix.bin }}/java"
+          if ! command -v mvn >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends maven
+          fi
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: jpa-isolate-m2-${{ runner.os }}-${{ hashFiles('compat/**/pom.xml') }}
+          restore-keys: |
+            jpa-isolate-m2-${{ runner.os }}-
+      - name: Run full JPA application
+        env:
+          MVN: mvn
+          RISTRETTO_JAVA: ${{ github.workspace }}/${{ matrix.bin }}/java
+          RISTRETTO_EXTRA_ARGS: ${{ matrix.extra }}
+          COMPAT_LOG_DIR: ${{ github.workspace }}/compat/logs
+          DB_URL: jdbc:postgresql://127.0.0.1:5432/postgres
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+        run: |
+          export JDK_HOME="$JAVA_HOME"
+          bash compat/ci/jpa.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jpa-full-${{ matrix.name }}-logs
+          path: compat/logs
+          if-no-files-found: ignore
+          retention-days: 7
+
+  jpa-no-web:
+    needs: build-clis
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: only
+            script: compat/experiments/jpa-only/ci.sh
+          - name: boot4
+            script: compat/experiments/jpa-boot4/ci.sh
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/download-artifact@v4
+        with:
+          name: jpa-java-current
+          path: compat/bin
+      - name: Prepare CLI and Maven
+        run: |
+          chmod +x compat/bin/java
+          if ! command -v mvn >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends maven
+          fi
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: jpa-isolate-m2-${{ runner.os }}-${{ hashFiles('compat/**/pom.xml') }}
+          restore-keys: |
+            jpa-isolate-m2-${{ runner.os }}-
+      - name: Run JPA without web layer
+        env:
+          MVN: mvn
+          RISTRETTO_JAVA: ${{ github.workspace }}/compat/bin/java
+          COMPAT_LOG_DIR: ${{ github.workspace }}/compat/logs
+          DB_URL: jdbc:postgresql://127.0.0.1:5432/postgres
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+        run: |
+          export JDK_HOME="$JAVA_HOME"
+          bash "${{ matrix.script }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jpa-no-web-${{ matrix.name }}-logs
+          path: compat/logs
+          if-no-files-found: ignore
+          retention-days: 7
