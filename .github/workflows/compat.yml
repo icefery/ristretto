@@ -68,8 +68,10 @@ jobs:
             sudo apt-get install -y --no-install-recommends maven
           fi
           mkdir -p compat/tools
-          curl -fsSL -o compat/tools/sbt-launch.jar \
-            https://repo1.maven.org/maven2/org/scala-sbt/sbt-launch/1.10.7/sbt-launch-1.10.7.jar
+          curl -fsSL -o /tmp/sbt.tgz \
+            https://github.com/sbt/sbt/releases/download/v1.10.7/sbt-1.10.7.tgz
+          tar -xzf /tmp/sbt.tgz -C compat/tools
+          echo "$GITHUB_WORKSPACE/compat/tools/sbt/bin" >> "$GITHUB_PATH"
       - uses: actions/cache@v4
         with:
           path: |
@@ -83,7 +85,6 @@ jobs:
       - name: Run backend compatibility tests
         env:
           MVN: mvn
-          SBT_LAUNCH: ${{ github.workspace }}/compat/tools/sbt-launch.jar
           RISTRETTO_JAVA: ${{ github.workspace }}/compat/bin/java
           COMPAT_LOG_DIR: ${{ github.workspace }}/compat/logs
         run: |
