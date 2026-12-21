@@ -1,0 +1,157 @@
+name: compat
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - custom
+
+concurrency:
+  group: compat-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-headless:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Linux build dependencies
+        run: .github/scripts/setup-linux.sh
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: compat-headless
+      - name: Build headless glibc CLI
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: |
+          cargo build -p ristretto_java --release \
+            --no-default-features \
+            --features tls-rustls-aws-lc-rs
+      - name: Verify headless linkage
+        run: |
+          ldd target/release/java
+          ! ldd target/release/java | grep -q libasound
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ristretto-java-headless
+          path: target/release/java
+          retention-days: 7
+
+  backend:
+    needs: build-headless
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/download-artifact@v4
+        with:
+          name: ristretto-java-headless
+          path: compat/bin
+      - name: Prepare headless CLI and tools
+        run: |
+          chmod +x compat/bin/java
+          if ! command -v mvn >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends maven
+          fi
+          mkdir -p compat/tools
+          curl -fsSL -o compat/tools/sbt-launch.jar \
+            https://repo1.maven.org/maven2/org/scala-sbt/sbt-launch/1.10.7/sbt-launch-1.10.7.jar
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.sbt
+            ~/.ivy2
+            ~/.cache/coursier
+          key: compat-${{ runner.os }}-${{ hashFiles('compat/**/pom.xml', 'compat/examples/play-local/build.sbt', 'compat/examples/play-local/project/**') }}
+          restore-keys: |
+            compat-${{ runner.os }}-
+      - name: Run backend compatibility tests
+        env:
+          MVN: mvn
+          SBT_LAUNCH: ${{ github.workspace }}/compat/tools/sbt-launch.jar
+          RISTRETTO_JAVA: ${{ github.workspace }}/compat/bin/java
+          COMPAT_LOG_DIR: ${{ github.workspace }}/compat/logs
+        run: |
+          export JDK_HOME="$JAVA_HOME"
+          bash compat/ci/backend.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compat-backend-logs
+          path: compat/logs
+          if-no-files-found: ignore
+          retention-days: 7
+
+  jpa:
+    needs: build-headless
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/download-artifact@v4
+        with:
+          name: ristretto-java-headless
+          path: compat/bin
+      - name: Prepare headless CLI and Maven
+        run: |
+          chmod +x compat/bin/java
+          if ! command -v mvn >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends maven
+          fi
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: compat-jpa-${{ runner.os }}-${{ hashFiles('compat/examples/spring-boot-jpa/pom.xml') }}
+          restore-keys: |
+            compat-jpa-${{ runner.os }}-
+      - name: Run JPA compatibility test
+        env:
+          MVN: mvn
+          RISTRETTO_JAVA: ${{ github.workspace }}/compat/bin/java
+          COMPAT_LOG_DIR: ${{ github.workspace }}/compat/logs
+          DB_URL: jdbc:postgresql://127.0.0.1:5432/postgres
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+        run: |
+          export JDK_HOME="$JAVA_HOME"
+          bash compat/ci/jpa.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compat-jpa-logs
+          path: compat/logs
+          if-no-files-found: ignore
+          retention-days: 7
