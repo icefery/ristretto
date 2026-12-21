@@ -1,0 +1,11 @@
+--- a/ristretto_vm/src/jit.rs
++++ b/ristretto_vm/src/jit.rs
+@@ -1519,6 +1519,8 @@
+         osr_bci: usize,
+         local_kinds: &[ristretto_jit::fast::FastValueKind],
+     ) -> Option<Arc<ristretto_jit::fast::FastFunction>> {
++        let _ = (vm, thread, class, method, osr_bci, local_kinds);
++        return None;
+         if self.interpreted
+             || method.is_native()
+             || method.is_abstract()

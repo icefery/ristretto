@@ -1,0 +1,11 @@
+--- a/ristretto_vm/src/jit.rs
++++ b/ristretto_vm/src/jit.rs
+@@ -1291,6 +1291,8 @@
+         method: &Arc<Method>,
+         old_fn: &Arc<ristretto_jit::fast::FastFunction>,
+     ) {
++        let _ = (vm, class, method, old_fn);
++        return;
+         const MAX_TIER2_ATTEMPTS: u8 = 2;
+         if self.interpreted
+             || !class.is_linked()
