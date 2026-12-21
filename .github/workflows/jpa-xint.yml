@@ -1,0 +1,89 @@
+name: jpa-xint
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - custom
+    paths:
+      - .github/workflows/jpa-xint.yml
+      - compat/ci/xint-jpa.sh
+      - compat/examples/spring-boot-jpa/**
+
+concurrency:
+  group: jpa-xint-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  xint:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install Linux build dependencies
+        run: .github/scripts/setup-linux.sh
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: jpa-xint-m2-${{ runner.os }}-${{ hashFiles('compat/examples/spring-boot-jpa/pom.xml') }}
+          restore-keys: |
+            jpa-xint-m2-${{ runner.os }}-
+      - name: Prepare Maven
+        run: |
+          if ! command -v mvn >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends maven
+          fi
+      - name: Build fixed JPA application
+        run: |
+          mkdir -p "$RUNNER_TEMP/jpa-app"
+          cp -a compat/examples/spring-boot-jpa/. "$RUNNER_TEMP/jpa-app/"
+          cp compat/ci/xint-jpa.sh "$RUNNER_TEMP/xint-jpa.sh"
+          chmod +x "$RUNNER_TEMP/xint-jpa.sh"
+          export JDK_HOME="$JAVA_HOME"
+          MVN=mvn bash "$RUNNER_TEMP/jpa-app/build.sh"
+          test -f "$RUNNER_TEMP/jpa-app/target/sandbox-spring-jpa-0.1.0.jar"
+      - name: Test e5ed9ab2 with -Xint
+        env:
+          JPA_JAR: ${{ runner.temp }}/jpa-app/target/sandbox-spring-jpa-0.1.0.jar
+          CARGO_TARGET_DIR: ${{ runner.temp }}/ristretto-target
+          BISECT_LOG_DIR: ${{ github.workspace }}/bisect-logs
+          DB_URL: jdbc:postgresql://127.0.0.1:5432/postgres
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+        run: |
+          git checkout --detach e5ed9ab2
+          bash "$RUNNER_TEMP/xint-jpa.sh"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jpa-xint-logs
+          path: bisect-logs
+          if-no-files-found: ignore
+          retention-days: 7
