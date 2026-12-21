@@ -1,6 +1,14 @@
 --- a/ristretto_vm/src/jit.rs
 +++ b/ristretto_vm/src/jit.rs
-@@ -1519,6 +1519,8 @@
+@@ -1510,6 +1510,7 @@
+             target_os = "solaris"
+         ))
+     ))]
++    #[allow(unreachable_code)]
+     pub(crate) async fn compile_osr(
+         &self,
+         vm: &VM,
+@@ -1519,6 +1520,8 @@
          osr_bci: usize,
          local_kinds: &[ristretto_jit::fast::FastValueKind],
      ) -> Option<Arc<ristretto_jit::fast::FastFunction>> {

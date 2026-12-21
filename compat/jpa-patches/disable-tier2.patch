@@ -1,6 +1,14 @@
 --- a/ristretto_vm/src/jit.rs
 +++ b/ristretto_vm/src/jit.rs
-@@ -1291,6 +1291,8 @@
+@@ -1284,6 +1284,7 @@
+             target_os = "solaris"
+         ))
+     ))]
++    #[allow(unreachable_code)]
+     pub(crate) fn maybe_enqueue_tier2(
+         &self,
+         vm: &VM,
+@@ -1291,6 +1292,8 @@
          method: &Arc<Method>,
          old_fn: &Arc<ristretto_jit::fast::FastFunction>,
      ) {
