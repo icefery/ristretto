@@ -1,0 +1,126 @@
+name: jpa-hang-diag
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - custom
+    paths:
+      - .github/workflows/jpa-hang-diag.yml
+      - compat/ci/diag-jpa.sh
+      - compat/examples/spring-boot-jpa/**
+
+concurrency:
+  group: jpa-hang-diag-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: e5-jit
+            sha: e5ed9ab2
+            ristretto_args: ""
+            wait: 420
+            diag_at: "150 330"
+          - name: e5-xint
+            sha: e5ed9ab2
+            ristretto_args: "-Xint"
+            wait: 420
+            diag_at: "150 330"
+          - name: bf-xint
+            sha: bfeda75f
+            ristretto_args: "-Xint"
+            wait: 1500
+            diag_at: "330 900"
+          - name: e5-jit-no-preinit
+            sha: e5ed9ab2
+            ristretto_args: "-Dspring.backgroundpreinitializer.ignore=true"
+            wait: 420
+            diag_at: "150 330"
+          - name: e5-jit-no-preinit-2
+            sha: e5ed9ab2
+            ristretto_args: "-Dspring.backgroundpreinitializer.ignore=true"
+            wait: 420
+            diag_at: "150 330"
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install Linux build dependencies
+        run: .github/scripts/setup-linux.sh
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: jpa-hang-diag-m2-${{ runner.os }}-${{ hashFiles('compat/examples/spring-boot-jpa/pom.xml') }}
+          restore-keys: |
+            jpa-hang-diag-m2-${{ runner.os }}-
+      - name: Prepare Maven and gdb
+        run: |
+          if ! command -v mvn >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends maven
+          fi
+          if ! command -v gdb >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends gdb
+          fi
+      - name: Build fixed JPA application
+        run: |
+          mkdir -p "$RUNNER_TEMP/jpa-app"
+          cp -a compat/examples/spring-boot-jpa/. "$RUNNER_TEMP/jpa-app/"
+          cp compat/ci/diag-jpa.sh "$RUNNER_TEMP/diag-jpa.sh"
+          chmod +x "$RUNNER_TEMP/diag-jpa.sh"
+          export JDK_HOME="$JAVA_HOME"
+          MVN=mvn bash "$RUNNER_TEMP/jpa-app/build.sh"
+          test -f "$RUNNER_TEMP/jpa-app/target/sandbox-spring-jpa-0.1.0.jar"
+      - name: Run ${{ matrix.name }}
+        env:
+          JPA_JAR: ${{ runner.temp }}/jpa-app/target/sandbox-spring-jpa-0.1.0.jar
+          CARGO_TARGET_DIR: ${{ runner.temp }}/ristretto-target
+          DIAG_LOG_DIR: ${{ github.workspace }}/diag-logs
+          DIAG_NAME: ${{ matrix.name }}
+          RISTRETTO_ARGS: ${{ matrix.ristretto_args }}
+          WAIT_SECS: ${{ matrix.wait }}
+          DIAG_AT: ${{ matrix.diag_at }}
+          DB_URL: jdbc:postgresql://127.0.0.1:5432/postgres
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+        run: |
+          git checkout --detach ${{ matrix.sha }}
+          bash "$RUNNER_TEMP/diag-jpa.sh"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jpa-hang-diag-${{ matrix.name }}
+          path: diag-logs
+          if-no-files-found: ignore
+          retention-days: 7
