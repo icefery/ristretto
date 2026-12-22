@@ -26,24 +26,90 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: head-xint-fixed
+          - name: head-xint-1
+            sha: da8076a8
+            patch: ""
+            ristretto_args: "-Xint"
+            wait: 900
+            diag_at: "600"
+          - name: head-xint-2
+            sha: da8076a8
+            patch: ""
+            ristretto_args: "-Xint"
+            wait: 900
+            diag_at: "600"
+          - name: head-xint-3
+            sha: da8076a8
+            patch: ""
+            ristretto_args: "-Xint"
+            wait: 900
+            diag_at: "600"
+          - name: head-xint-fixed-1
             sha: da8076a8
             patch: fix-gc-hook-reference-lock.patch
             ristretto_args: "-Xint"
-            wait: 1500
-            diag_at: "600 1200"
-          - name: head-jit-fixed
+            wait: 900
+            diag_at: "600"
+          - name: head-xint-fixed-2
             sha: da8076a8
             patch: fix-gc-hook-reference-lock.patch
-            ristretto_args: ""
-            wait: 1500
-            diag_at: "300 900"
-          - name: head-jit
+            ristretto_args: "-Xint"
+            wait: 900
+            diag_at: "600"
+          - name: head-xint-fixed-3
+            sha: da8076a8
+            patch: fix-gc-hook-reference-lock.patch
+            ristretto_args: "-Xint"
+            wait: 900
+            diag_at: "600"
+          - name: head-jit-1
             sha: da8076a8
             patch: ""
             ristretto_args: ""
-            wait: 1500
-            diag_at: "300 900"
+            wait: 600
+            diag_at: "450"
+          - name: head-jit-2
+            sha: da8076a8
+            patch: ""
+            ristretto_args: ""
+            wait: 600
+            diag_at: "450"
+          - name: head-jit-3
+            sha: da8076a8
+            patch: ""
+            ristretto_args: ""
+            wait: 600
+            diag_at: "450"
+          - name: head-jit-4
+            sha: da8076a8
+            patch: ""
+            ristretto_args: ""
+            wait: 600
+            diag_at: "450"
+          - name: head-jit-fixed-1
+            sha: da8076a8
+            patch: fix-gc-hook-reference-lock.patch
+            ristretto_args: ""
+            wait: 600
+            diag_at: "450"
+          - name: head-jit-fixed-2
+            sha: da8076a8
+            patch: fix-gc-hook-reference-lock.patch
+            ristretto_args: ""
+            wait: 600
+            diag_at: "450"
+          - name: head-jit-fixed-3
+            sha: da8076a8
+            patch: fix-gc-hook-reference-lock.patch
+            ristretto_args: ""
+            wait: 600
+            diag_at: "450"
+          - name: head-jit-fixed-4
+            sha: da8076a8
+            patch: fix-gc-hook-reference-lock.patch
+            ristretto_args: ""
+            wait: 600
+            diag_at: "450"
     services:
       postgres:
         image: postgres:17
